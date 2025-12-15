@@ -1,72 +1,101 @@
 import tensorflow as tf
-from tensorflow import keras
-from tensorflow.keras import layers
+from tensorflow.keras import layers, models
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
 import matplotlib.pyplot as plt
+import os
 
-DATA_DIR = "data/animals10"
+# -----------------------------
+# Configuration
+# -----------------------------
+DATA_DIR = "animals10"
 IMG_SIZE = (224, 224)
 BATCH_SIZE = 32
-SEED = 42
+EPOCHS = 15
+NUM_CLASSES = 10
 
-train_ds = keras.utils.image_dataset_from_directory(
+# -----------------------------
+# Data Generators
+# -----------------------------
+datagen = ImageDataGenerator(
+    rescale=1.0 / 255,
+    validation_split=0.2
+)
+
+train_data = datagen.flow_from_directory(
     DATA_DIR,
-    validation_split=0.2,
-    subset="training",
-    seed=SEED,
-    image_size=IMG_SIZE,
-    batch_size=BATCH_SIZE
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="categorical",
+    subset="training"
 )
 
-val_ds = keras.utils.image_dataset_from_directory(
+val_data = datagen.flow_from_directory(
     DATA_DIR,
-    validation_split=0.2,
-    subset="validation",
-    seed=SEED,
-    image_size=IMG_SIZE,
-    batch_size=BATCH_SIZE
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="categorical",
+    subset="validation"
 )
 
-normalization = layers.Rescaling(1./255)
+# -----------------------------
+# CNN Model
+# -----------------------------
+model = models.Sequential([
+    layers.Conv2D(32, (3, 3), activation="relu", input_shape=(224, 224, 3)),
+    layers.MaxPooling2D(2, 2),
 
-train_ds = train_ds.map(lambda x, y: (normalization(x), y))
-val_ds = val_ds.map(lambda x, y: (normalization(x), y))
+    layers.Conv2D(64, (3, 3), activation="relu"),
+    layers.MaxPooling2D(2, 2),
 
-train_ds = train_ds.prefetch(tf.data.AUTOTUNE)
-val_ds = val_ds.prefetch(tf.data.AUTOTUNE)
+    layers.Conv2D(128, (3, 3), activation="relu"),
+    layers.MaxPooling2D(2, 2),
 
-data_augmentation = keras.Sequential([
-    layers.RandomFlip("horizontal"),
-    layers.RandomRotation(0.1),
-    layers.RandomZoom(0.1),
-])
-
-base_model = keras.applications.MobileNetV2(
-    input_shape=(224, 224, 3),
-    include_top=False,
-    weights="imagenet"
-)
-base_model.trainable = False
-
-model = keras.Sequential([
-    data_augmentation,
-    base_model,
-    layers.GlobalAveragePooling2D(),
+    layers.Flatten(),
     layers.Dense(128, activation="relu"),
-    layers.Dense(10, activation="softmax")
+    layers.Dropout(0.5),
+    layers.Dense(NUM_CLASSES, activation="softmax")
 ])
 
+# -----------------------------
+# Compile Model
+# -----------------------------
 model.compile(
     optimizer="adam",
-    loss="sparse_categorical_crossentropy",
+    loss="categorical_crossentropy",
     metrics=["accuracy"]
 )
 
+model.summary()
+
+# -----------------------------
+# Train Model
+# -----------------------------
 history = model.fit(
-    train_ds,
-    validation_data=val_ds,
-    epochs=10
+    train_data,
+    validation_data=val_data,
+    epochs=EPOCHS
 )
 
-plt.plot(history.history["accuracy"])
-plt.plot(history.history["val_accuracy"])
+# -----------------------------
+# Save Model
+# -----------------------------
+model.save("animals10_cnn_model.h5")
+
+# -----------------------------
+# Plot Accuracy & Loss
+# -----------------------------
+plt.figure(figsize=(12, 4))
+
+plt.subplot(1, 2, 1)
+plt.plot(history.history["accuracy"], label="Train Accuracy")
+plt.plot(history.history["val_accuracy"], label="Val Accuracy")
+plt.legend()
+plt.title("Accuracy")
+
+plt.subplot(1, 2, 2)
+plt.plot(history.history["loss"], label="Train Loss")
+plt.plot(history.history["val_loss"], label="Val Loss")
+plt.legend()
+plt.title("Loss")
+
 plt.show()
